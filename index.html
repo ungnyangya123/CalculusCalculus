@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>접선 팔 미분기 시뮬레이션</title>
+<style>
+  :root { --ink:#1d2433; --sub:#6b7385; --line:#e3e6ee; --accent:#d92d3a; --arm:#a0622d; --blue:#3b6fe0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; background:#f5f6fa; color:var(--ink); }
+  header { padding:22px 32px 6px; }
+  h1 { margin:0; font-size:26px; letter-spacing:-0.5px; }
+  header p { margin:6px 0 0; color:var(--sub); font-size:14px; }
+  .wrap { padding:14px 32px 28px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 2px 10px rgba(20,30,60,0.05); }
+  #stage { padding:10px; }
+  canvas { display:block; width:100%; height:auto; }
+  .row { display:flex; gap:14px; margin-top:14px; flex-wrap:wrap; }
+  .controls { flex:2; padding:16px 18px; display:grid; grid-template-columns:repeat(3, minmax(180px,1fr)); gap:14px 20px; }
+  .controls label { font-size:13px; color:var(--sub); display:block; margin-bottom:4px; }
+  .controls input[type=range], .controls select, .controls input[type=text] { width:100%; }
+  select, input[type=text] { padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+  .val { color:var(--ink); font-weight:600; }
+  .btns { display:flex; gap:8px; align-items:end; }
+  button { white-space:nowrap; padding:9px 16px; border:none; border-radius:9px; font-size:14px; font-weight:600; cursor:pointer; background:#eef0f6; color:var(--ink); }
+  button.primary { background:var(--ink); color:#fff; }
+  .checks { display:flex; flex-direction:column; gap:6px; font-size:14px; }
+  .readout { flex:1; min-width:260px; padding:16px 18px; font-size:14px; }
+  .readout table { width:100%; border-collapse:collapse; }
+  .readout td { padding:5px 0; border-bottom:1px dashed var(--line); }
+  .readout td:last-child { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+  .readout h3, .note h3 { margin:0 0 8px; font-size:15px; }
+  .note { margin-top:14px; padding:14px 18px; font-size:14px; line-height:1.7; color:#394155; }
+  .formula { font-weight:700; color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>접선 팔 미분기 시뮬레이션</h1>
+  <p>접선 팔의 기울기 tanθ = f'(x)를 슬롯 막대의 높이 d·tanθ로 바꾸어, 펜이 도함수 그래프를 그리는 원리</p>
+</header>
+
+<div class="wrap">
+  <div class="card" id="stage"><canvas id="cv"></canvas></div>
+
+  <div class="row">
+    <div class="card controls">
+      <div>
+        <label>입력 함수</label>
+        <select id="func">
+          <option value="quad">이차함수 y = 0.25x² − 1</option>
+          <option value="cubic" selected>삼차함수 y = 0.1x³ − 0.9x</option>
+          <option value="sin">y = sin x</option>
+          <option value="custom">직접 입력</option>
+        </select>
+        <input type="text" id="expr" value="0.2*x*x*x - x" style="margin-top:6px; display:none" placeholder="예: 0.2*x*x*x - x">
+      </div>
+      <div>
+        <label>팔 거리 d (세로 배율) <span class="val" id="dv"></span></label>
+        <input type="range" id="d" min="0.5" max="2" step="0.1" value="1">
+      </div>
+      <div>
+        <label>이동 속도 <span class="val" id="sv"></span></label>
+        <input type="range" id="speed" min="0.2" max="3" step="0.1" value="1">
+      </div>
+      <div>
+        <label>x 위치 (직접 옮기기) <span class="val" id="xv"></span></label>
+        <input type="range" id="xpos" min="-3" max="3" step="0.01" value="-3">
+      </div>
+      <div>
+        <label>마찰 (팔이 끊겨 움직이는 정도) <span class="val" id="fv"></span></label>
+        <input type="range" id="fric" min="0" max="10" step="0.5" value="0">
+      </div>
+      <div>
+        <label>슬롯 길이 (펜 이동 한계) <span class="val" id="lv"></span></label>
+        <input type="range" id="lim" min="0.8" max="2.6" step="0.1" value="2.6">
+      </div>
+      <div class="checks">
+        <label style="margin:0"><input type="checkbox" id="showTrue" checked> 실제 도함수 표시</label>
+        <label style="margin:0"><input type="checkbox" id="showLabel" checked> 설명 글자 표시</label>
+      </div>
+      <div class="btns">
+        <button class="primary" id="play">▶ 재생</button>
+        <button id="reset">처음으로</button>
+      </div>
+    </div>
+
+    <div class="card readout">
+      <h3>현재 값</h3>
+      <table>
+        <tr><td>x</td><td id="rx"></td></tr>
+        <tr><td>f(x)</td><td id="rf"></td></tr>
+        <tr><td>팔의 각 θ</td><td id="rt"></td></tr>
+        <tr><td>tanθ (기계가 잰 기울기)</td><td id="rtan"></td></tr>
+        <tr><td>f'(x) (실제 기울기)</td><td id="rd"></td></tr>
+        <tr><td>펜 높이 d·tanθ</td><td id="rp"></td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="card note">
+    <h3>원리</h3>
+    ① 회전축(바늘)이 입력 그래프 위를 따라가고, 접선 팔을 그 점의 접선 방향에 맞춥니다. 팔이 x축과 이루는 각이 θ이면 <span class="formula">tanθ = f'(x)</span>입니다.<br>
+    ② 회전축에서 가로로 d만큼 떨어진 슬롯 막대에 팔의 핀이 끼워져 있어, 핀의 높이는 <span class="formula">d·tanθ = d·f'(x)</span>가 됩니다.<br>
+    ③ 이 높이가 펜으로 전달되고 두 판이 x 방향으로 함께 움직이므로, 펜은 <span class="formula">y = d·f'(x)</span>, 즉 도함수의 그래프를 그립니다.<br>
+    <span style="color:var(--sub)">※ '마찰'을 올리면 팔이 끊겨 움직여 출력이 계단 모양이 되고, '슬롯 길이'를 줄이면 기울기가 큰 곳에서 출력이 잘립니다. 실제 실험 결과의 오차를 재현해 볼 수 있습니다.</span>
+  </div>
+</div>
+
+<script>
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+
+// ----- 캔버스 크기 (선명하게) -----
+const CW = 1300, CH = 650;
+function setup() {
+  const r = window.devicePixelRatio || 1;
+  cv.width = CW * r; cv.height = CH * r;
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+}
+setup();
+
+// ----- 함수 -----
+const funcs = {
+  quad:  x => 0.25 * x * x - 1,
+  cubic: x => 0.1 * x ** 3 - 0.9 * x,
+  sin:   x => Math.sin(x),
+};
+let f = funcs.cubic;
+function setFunc() {
+  const v = $('func').value;
+  $('expr').style.display = v === 'custom' ? 'block' : 'none';
+  if (v === 'custom') {
+    try { const g = new Function('x', 'with(Math){return ' + $('expr').value + '}'); g(0); f = g; }
+    catch (e) { f = funcs.cubic; }
+  } else f = funcs[v];
+  reset();
+}
+const df = x => (f(x + 1e-4) - f(x - 1e-4)) / 2e-4;
+
+// ----- 화면 배치 -----
+const XMIN = -3, XMAX = 3, YR = 3;           // 좌표 범위
+const BW = 600, BH = 520, TOP = 50;
+const boards = [{ x0: 20, title: '입력 판 : 원함수  y = f(x)' }, { x0: 680, title: '출력 판 : 도함수  y = d·f\'(x)' }];
+const S = BW / (XMAX - XMIN + 0.6);           // 1단위 픽셀
+const cxOf = b => b.x0 + BW / 2, cyOf = () => TOP + BH / 2;
+const px = (b, x) => cxOf(b) + x * S;
+const py = y => cyOf() - y * S;
+
+// ----- 상태 -----
+let x = XMIN, theta = Math.atan(df(XMIN)), trace = [], playing = false, last = 0;
+
+function reset() {
+  x = XMIN; $('xpos').value = x;
+  theta = Math.atan(df(x)); trace = []; playing = false;
+  $('play').textContent = '▶ 재생';
+  step(0); draw();
+}
+
+function step(dx) {
+  const d = +$('d').value, fric = +$('fric').value * Math.PI / 180;
+  const nx = Math.min(XMAX, x + dx);
+  // 마찰: 접선과의 각도 차이가 일정 이상일 때만 팔이 움직임
+  const target = Math.atan(df(nx));
+  if (Math.abs(target - theta) >= fric) theta = target;
+  x = nx;
+  const lim = +$('lim').value;
+  const h = Math.max(-lim, Math.min(lim, d * Math.tan(theta)));
+  trace.push([x, h]);
+  if (x >= XMAX) { playing = false; $('play').textContent = '▶ 재생'; }
+  $('xpos').value = x;
+  return h;
+}
+
+// ----- 그리기 도구 -----
+function line(a, b, c, w, dash) {
+  ctx.save(); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash(dash || []);
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
+}
+function dot(p, r, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill(); }
+function label(t, x, y, c, size, bold, align) {
+  if (!$('showLabel').checked) return;
+  ctx.save();
+  ctx.font = `${bold ? 700 : 500} ${size || 15}px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif`;
+  ctx.textAlign = align || 'left'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(t).width, ox = align === 'center' ? -w / 2 : align === 'right' ? -w : 0;
+  ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(x + ox - 5, y - (size || 15) * 0.75, w + 10, (size || 15) * 1.5);
+  ctx.fillStyle = c; ctx.fillText(t, x, y); ctx.restore();
+}
+
+function drawBoard(b) {
+  const L = b.x0, T = TOP;
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#d8dce6'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(L, T, BW, BH, 12); ctx.fill(); ctx.stroke();
+  // 모눈
+  ctx.save(); ctx.beginPath(); ctx.roundRect(L, T, BW, BH, 12); ctx.clip();
+  for (let g = -6; g <= 6; g++) {
+    line([px(b, g * 0.5), T], [px(b, g * 0.5), T + BH], '#f0f2f7', 1);
+    line([L, py(g * 0.5)], [L + BW, py(g * 0.5)], '#f0f2f7', 1);
+  }
+  line([L + 10, py(0)], [L + BW - 10, py(0)], '#9aa1b2', 1.5);
+  line([px(b, 0), T + 10], [px(b, 0), T + BH - 10], '#c9cdd8', 1);
+  ctx.restore();
+  ctx.font = '700 17px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+  ctx.fillStyle = '#1d2433'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillText(b.title, L + 16, T - 22);
+}
+
+function curve(b, g, c, w, dash) {
+  ctx.save(); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash(dash || []);
+  ctx.beginPath(); ctx.rect(b.x0, TOP, BW, BH); ctx.clip(); ctx.beginPath();
+  for (let i = 0; i <= 400; i++) {
+    const xx = XMIN + (XMAX - XMIN) * i / 400, yy = g(xx);
+    i ? ctx.lineTo(px(b, xx), py(yy)) : ctx.moveTo(px(b, xx), py(yy));
+  }
+  ctx.stroke(); ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, CW, CH);
+  const [A, B] = boards;
+  const d = +$('d').value, lim = +$('lim').value;
+  drawBoard(A); drawBoard(B);
+
+  // 입력 그래프
+  curve(A, f, '#1d2433', 4);
+  if ($('showTrue').checked) curve(B, t => d * df(t), 'rgba(59,111,224,0.55)', 2.5, [8, 6]);
+
+  // 펜 자국
+  ctx.save(); ctx.strokeStyle = '#d92d3a'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.beginPath();
+  trace.forEach(([tx, th], i) => i ? ctx.lineTo(px(B, tx), py(th)) : ctx.moveTo(px(B, tx), py(th)));
+  ctx.stroke(); ctx.restore();
+
+  // ----- 기계 -----
+  const fx = f(x), tan = Math.tan(theta);
+  const h = Math.max(-lim, Math.min(lim, d * tan));
+  const P = [px(A, x), py(fx)];                       // 회전축
+  const Q = [px(A, x + d), py(fx)];                   // 회전축에서 d만큼 오른쪽
+  const R = [px(A, x + d), py(fx + h)];               // 핀
+
+  // 공통 이동대 (두 판을 잇는 가로 막대)
+  const railY = TOP + BH + 22;
+  line([px(A, x) - 30, railY], [px(B, x) + 30, railY], '#7d8597', 8);
+  line([px(A, x), railY], [px(A, x), TOP + BH], '#b9bfcc', 2, [4, 4]);
+  line([px(B, x), railY], [px(B, x), TOP + BH], '#b9bfcc', 2, [4, 4]);
+  label('두 판을 잇는 이동대 : x 방향으로 함께 움직임', (px(A, x) + px(B, x)) / 2, railY + 22, '#5b6375', 14, false, 'center');
+
+  ctx.save(); ctx.beginPath(); ctx.rect(A.x0, TOP, BW, BH); ctx.clip();
+  // 세로 레일 (회전축이 위아래로 따라감)
+  line([P[0], TOP + 8], [P[0], TOP + BH - 8], 'rgba(125,133,151,0.35)', 6);
+
+  // 슬롯 막대
+  const sTop = py(fx + lim), sBot = py(fx - lim);
+  ctx.fillStyle = '#eceff5'; ctx.strokeStyle = '#8a92a5'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(Q[0] - 11, sTop - 8, 22, sBot - sTop + 16, 6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#b8bfcd'; ctx.beginPath(); ctx.roundRect(Q[0] - 3.5, sTop, 7, sBot - sTop, 3); ctx.fill();
+
+  // 접선 팔
+  const ext1 = 0.9, ext2 = d + 0.5;
+  const a1 = [px(A, x - ext1), py(fx - ext1 * tan)], a2 = [px(A, x + ext2), py(fx + ext2 * tan)];
+  ctx.save(); ctx.lineCap = 'round';
+  line(a1, a2, 'rgba(160,98,45,0.25)', 18);
+  line(a1, a2, '#a0622d', 9);
+  ctx.restore();
+
+  // d, 높이, 직각 표시
+  line(P, Q, '#1d2433', 2, [6, 5]);
+  line(Q, R, '#d92d3a', 3.5);
+  const sgn = h >= 0 ? -1 : 1;
+  ctx.strokeStyle = '#1d2433'; ctx.lineWidth = 1.5; ctx.strokeRect(Q[0] - 10, Q[1] + (sgn < 0 ? -10 : 0), 10, 10);
+
+  // θ 호
+  ctx.save(); ctx.strokeStyle = '#1d2433'; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.arc(P[0], P[1], 42, Math.min(0, -theta), Math.max(0, -theta)); ctx.stroke(); ctx.restore();
+
+  dot(P, 9, '#1d2433'); dot(P, 3.5, '#fff');
+  dot(R, 8, '#d92d3a'); dot(R, 3, '#fff');
+
+  ctx.restore();
+  // 펜
+  const pen = [px(B, x), py(h)];
+  line([pen[0], py(0)], pen, '#d92d3a', 3, [5, 4]);
+  ctx.fillStyle = '#1d2433'; ctx.beginPath();
+  ctx.moveTo(pen[0], pen[1]); ctx.lineTo(pen[0] - 9, pen[1] - 26); ctx.lineTo(pen[0] + 9, pen[1] - 26); ctx.closePath(); ctx.fill();
+  ctx.fillRect(pen[0] - 9, pen[1] - 70, 18, 44);
+  dot(pen, 5, '#d92d3a');
+
+  // 높이 전달 표시
+  line([R[0] + 14, R[1]], [pen[0] - 16, pen[1]], 'rgba(217,45,58,0.35)', 1.5, [3, 5]);
+
+  // 설명 글자
+  label('회전축(바늘)', Math.max(A.x0 + 60, P[0]), P[1] + 52, '#1d2433', 15, true, 'center');
+  label('θ', P[0] + 52, P[1] - 14 * Math.sign(theta || 1), '#1d2433', 17, true, 'center');
+  label('d', (P[0] + Q[0]) / 2, P[1] + (h >= 0 ? 18 : -18), '#1d2433', 17, true, 'center');
+  label('d·tanθ = d·f\'(x)', R[0] + 22, (Q[1] + R[1]) / 2, '#d92d3a', 16, true);
+  label('핀', R[0] - 18, R[1] - 16, '#d92d3a', 15, true, 'right');
+  label('슬롯 막대', Q[0], sTop - 22 < TOP + 14 ? Math.min(sBot + 24, TOP + BH - 14) : sTop - 22, '#5b6375', 14, true, 'center');
+  label('접선 팔', a2[0] - 10, a2[1] - 22, '#a0622d', 15, true, 'right');
+  label('펜', pen[0] + 16, pen[1] - 50, '#1d2433', 15, true);
+  label('높이 d·f\'(x)', pen[0] + 14, (py(0) + pen[1]) / 2, '#d92d3a', 15, true);
+
+  // 값 표시
+  $('rx').textContent = x.toFixed(2);
+  $('rf').textContent = fx.toFixed(3);
+  $('rt').textContent = (theta * 180 / Math.PI).toFixed(1) + '°';
+  $('rtan').textContent = tan.toFixed(3);
+  $('rd').textContent = df(x).toFixed(3);
+  $('rp').textContent = h.toFixed(3) + (Math.abs(d * tan) > lim ? ' (한계)' : '');
+  $('dv').textContent = d.toFixed(1);
+  $('sv').textContent = (+$('speed').value).toFixed(1) + '배';
+  $('xv').textContent = x.toFixed(2);
+  $('fv').textContent = (+$('fric').value).toFixed(1) + '°';
+  $('lv').textContent = lim.toFixed(1);
+}
+
+function loop(t) {
+  if (playing) {
+    const dt = Math.min(0.05, (t - last) / 1000);
+    const sub = 4;
+    for (let i = 0; i < sub; i++) step(+$('speed').value * dt * 0.8 / sub);
+  }
+  last = t; draw(); requestAnimationFrame(loop);
+}
+
+// ----- 이벤트 -----
+$('play').onclick = () => {
+  if (x >= XMAX) reset();
+  playing = !playing; $('play').textContent = playing ? '❚❚ 일시정지' : '▶ 재생';
+};
+$('reset').onclick = reset;
+$('func').onchange = setFunc;
+$('expr').onchange = setFunc;
+$('d').oninput = () => { trace = []; };
+$('lim').oninput = () => { trace = []; };
+$('xpos').oninput = () => {
+  playing = false; $('play').textContent = '▶ 재생';
+  const nx = +$('xpos').value;
+  if (nx < x) { trace = trace.filter(p => p[0] <= nx); x = nx; theta = Math.atan(df(x)); }
+  else while (x < nx - 1e-9) step(Math.min(0.01, nx - x));
+};
+reset();
+while (x < -2.5) step(0.01);   // 처음 화면은 원리가 잘 보이는 위치에서 시작
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
